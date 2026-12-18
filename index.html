@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kai — Command Folders</title>
+  <style>
+    :root {
+      --bg: #070d1a;
+      --panel: #111b2e;
+      --card: #162238;
+      --border: #263b5e;
+      --cyan: #38bdf8;
+      --cyan-glow: rgba(56, 189, 248, 0.28);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --ok: #22c55e;
+      --del: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: radial-gradient(circle at top, #0f203d 0%, var(--bg) 58%); color: var(--text); font-family: system-ui, sans-serif; padding: 16px; min-height: 100vh; }
+    .wrap { max-width: 760px; margin: 0 auto; }
+    .brand {
+      display: flex; align-items: center; gap: 14px;
+      padding: 14px 16px; margin-bottom: 14px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.16), rgba(15, 23, 42, 0.92));
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      box-shadow: 0 0 24px var(--cyan-glow);
+    }
+    .brand-mark {
+      width: 52px; height: 52px; border-radius: 14px; flex: 0 0 auto;
+      display: grid; place-items: center;
+      background: linear-gradient(145deg, #0b1930, #122a4d);
+      border: 1.5px solid var(--cyan);
+      color: var(--cyan); font-weight: 900; font-size: 1.25rem; letter-spacing: -1px;
+      box-shadow: inset 0 0 12px var(--cyan-glow);
+    }
+    .brand-title { font-size: 1.65rem; font-weight: 800; letter-spacing: 0.04em; line-height: 1.05; text-shadow: 0 0 14px var(--cyan-glow); }
+    .brand-tag { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em; color: #051926; background: var(--cyan); vertical-align: middle; }
+    .brand-sub { color: var(--muted); font-size: 0.86rem; margin-top: 4px; }
+    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+    input, textarea, button { width: 100%; margin-top: 8px; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: #091120; color: var(--text); font-size: 0.95rem; }
+    textarea { min-height: 96px; font-family: ui-monospace, monospace; }
+    button { background: var(--cyan); color: #062033; font-weight: 700; border: none; cursor: pointer; }
+    button.ok { background: var(--ok); color: #052e16; }
+    button.warn { background: #263b5e; color: var(--text); }
+    button.del { background: var(--del); color: #fff; }
+    .folder-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-top: 10px; }
+    .folder-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer; }
+    .folder-title { font-weight: 700; font-size: 1.05rem; }
+    .hint { font-size: 0.78rem; color: var(--cyan); background: #091120; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); white-space: nowrap; }
+    .body { margin-top: 10px; display: none; }
+    .body.open { display: block; }
+    pre.preview {
+      margin: 6px 0 10px;
+      padding: 12px;
+      background: #091120;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 10px;
+      font-family: ui-monospace, monospace;
+      font-size: 0.98rem;
+      line-height: 1.5;
+      min-height: 130px;
+      max-height: 220px;
+      overflow: auto;
+      white-space: pre;
+      -webkit-overflow-scrolling: touch;
+    }
+    pre.preview.full {
+      max-height: 460px;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .row button { width: auto; flex: 1; margin-top: 0; padding: 9px 10px; font-size: 0.85rem; }
+    #status { margin-top: 10px; color: #4ade80; font-weight: 700; min-height: 20px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="brand">
+      <div class="brand-mark">&gt;_</div>
+      <div>
+        <div class="brand-title">Kai<span class="brand-tag">VAULT</span></div>
+        <div class="brand-sub">Scrollable command folders • One-tap copy</div>
+      </div>
+    </header>
+
+    <div class="panel">
+      <input id="folderName" placeholder="Folder Name (hal. Termux Setup, FFmpeg, Git)" />
+      <textarea id="rawCmd" placeholder="I-paste dito ang command..."></textarea>
+      <button id="saveFolder" type="button">+ Save Folder</button>
+      <div class="row" style="margin-top:8px;">
+        <button id="exportBtn" class="warn" type="button">Export JSON</button>
+        <button id="clearBtn" class="del" type="button">Clear All</button>
+      </div>
+      <div id="status"></div>
+    </div>
+
+    <div id="folders"></div>
+  </div>
+
+  <script>
+    const KEY = "kai_folders_compact_v1";
+    let folders = [];
+    let openIds = new Set();
+    let expandedIds = new Set();
+
+    try { folders = JSON.parse(localStorage.getItem(KEY) || "[]"); } catch { folders = []; }
+
+    function msg(text) { document.getElementById("status").textContent = text; }
+    function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+    function saveState() {
+      try { localStorage.setItem(KEY, JSON.stringify(folders)); } catch {}
+      render();
+    }
+
+    function copyText(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+      msg("Copied buong command!");
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+
+    function render() {
+      const root = document.getElementById("folders");
+      root.innerHTML = "";
+
+      if (!folders.length) {
+        root.innerHTML = '<div class="panel">Wala pang folder. Mag-save ng folder sa taas.</div>';
+        return;
+      }
+
+      folders.forEach((folder, idx) => {
+        const card = document.createElement("div");
+        card.className = "folder-card";
+
+        const head = document.createElement("div");
+        head.className = "folder-head";
+
+        const title = document.createElement("div");
+        title.className = "folder-title";
+        title.textContent = `📁 ${folder.name}`;
+
+        const isOpen = openIds.has(folder.id);
+        const hint = document.createElement("span");
+        hint.className = "hint";
+        hint.textContent = isOpen ? "Hide" : "Open";
+
+        head.append(title, hint);
+
+        const body = document.createElement("div");
+        body.className = "body" + (isOpen ? " open" : "");
+
+        head.onclick = () => {
+          if (openIds.has(folder.id)) openIds.delete(folder.id);
+          else openIds.add(folder.id);
+          render();
+        };
+
+        const isFull = expandedIds.has(folder.id);
+        const pre = document.createElement("pre");
+        pre.className = "preview" + (isFull ? " full" : "");
+        pre.textContent = folder.cmd;
+
+        const actions = document.createElement("div");
+        actions.className = "row";
+
+        const bCopy = document.createElement("button");
+        bCopy.type = "button";
+        bCopy.className = "ok";
+        bCopy.textContent = "Copy";
+        bCopy.onclick = () => copyText(folder.cmd);
+
+        const bExpand = document.createElement("button");
+        bExpand.type = "button";
+        bExpand.className = "warn";
+        bExpand.textContent = isFull ? "Scroll Box" : "Full View";
+        bExpand.onclick = () => {
+          if (expandedIds.has(folder.id)) expandedIds.delete(folder.id);
+          else expandedIds.add(folder.id);
+          render();
+        };
+
+        const bRename = document.createElement("button");
+        bRename.type = "button";
+        bRename.className = "warn";
+        bRename.textContent = "Rename";
+        bRename.onclick = () => {
+          const next = prompt("Bagong pangalan ng folder:", folder.name);
+          if (!next || !next.trim()) return;
+          folder.name = next.trim();
+          saveState();
+          msg("Na-rename ang folder.");
+        };
+
+        const bDel = document.createElement("button");
+        bDel.type = "button";
+        bDel.className = "del";
+        bDel.textContent = "Delete";
+        bDel.onclick = () => {
+          folders.splice(idx, 1);
+          openIds.delete(folder.id);
+          expandedIds.delete(folder.id);
+          saveState();
+          msg("Na-delete ang folder.");
+        };
+
+        actions.append(bCopy, bExpand, bRename, bDel);
+        body.append(pre, actions);
+        card.append(head, body);
+        root.append(card);
+      });
+    }
+
+    document.getElementById("saveFolder").onclick = () => {
+      const name = document.getElementById("folderName").value.trim() || "Folder";
+      const cmd = document.getElementById("rawCmd").value.trim();
+      if (!cmd) return msg("Maglagay ng command.");
+      const id = uid();
+      folders.unshift({ id, name, cmd });
+      document.getElementById("folderName").value = "";
+      document.getElementById("rawCmd").value = "";
+      saveState();
+      msg(`Na-save ang folder na ${name}.`);
+    };
+
+    document.getElementById("exportBtn").onclick = () => {
+      const json = JSON.stringify(folders, null, 2);
+      copyText(json);
+      msg("Exported (copied JSON to clipboard).");
+      try {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+        a.download = "kai-folders.json";
+        a.click();
+      } catch {}
+    };
+
+    document.getElementById("clearBtn").onclick = () => {
+      folders = [];
+      openIds.clear();
+      expandedIds.clear();
+      saveState();
+      msg("Na-clear lahat ng folders.");
+    };
+
+    render();
+  </script>
+</body>
+</html>
